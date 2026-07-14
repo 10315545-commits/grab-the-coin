@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Neon Arena: Multiplayer 🎮</title>
+    <style>
+        body {
+            background-color: #020617;
+            color: #f8fafc;
+            font-family: 'Segoe UI', Roboto, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+            overflow: hidden;
+            user-select: none;
+        }
+        .game-container {
+            text-align: center;
+            position: relative;
+        }
+        .hud {
+            display: flex;
+            justify-content: space-between;
+            width: 600px;
+            margin-bottom: 15px;
+            font-size: 20px;
+            font-weight: 800;
+            text-transform: uppercase;
+        }
+        .p1-score { color: #38bdf8; text-shadow: 0 0 10px #0ea5e9; }
+        .p2-score { color: #f43f5e; text-shadow: 0 0 10px #e11d48; }
+        canvas {
+            background: #05020a;
+            border: 4px solid #a78bfa;
+            border-radius: 16px;
+            box-shadow: 0 0 30px rgba(167, 139, 250, 0.2);
+        }
+        .controls-info {
+            margin-top: 15px;
+            color: #64748b;
+            font-size: 14px;
+            display: flex;
+            justify-content: space-around;
+            width: 600px;
+        }
+        /* CONSOLA SECRETA DEL ADMIN */
+        #admin-panel {
+            display: none;
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(9, 13, 22, 0.98);
+            border: 2px solid #22c55e;
+            padding: 15px;
+            border-radius: 12px;
+            width: 300px;
+            z-index: 10;
+            box-shadow: 0 0 25px rgba(34, 197, 94, 0.4);
+        }
+        #admin-input {
+            width: 90%;
+            background: #000;
+            border: 1px solid #22c55e;
+            color: #22c55e;
+            padding: 8px;
+            font-family: monospace;
+            border-radius: 6px;
+            outline: none;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="game-container">
+        <!-- MARCADOR EN VIVO -->
+        <div class="hud">
+            <div class="p1-score">Jugador 1: <span id="p1-val">0</span></div>
+            <div style="color: #fbbf24;">Oro: <span id="coin-val">0</span></div>
+            <div class="p2-score">Jugador 2: <span id="p2-val">0</span></div>
+        </div>
+        
+        <canvas id="arenaCanvas" width="600" height="400"></canvas>
+        
+        <!-- PANEL DE ADMIN OCULTO -->
+        <div id="admin-panel">
+            <div id="sys-title" style="color: #22c55e; font-size: 12px; margin-bottom: 8px; font-weight: bold; text-transform: uppercase;">Consola Admin Supremo</div>
+            <input type="text" id="admin-input" placeholder="Comando de control..." autocomplete="off">
+        </div>
+
+        <!-- GUÍA DE TECLAS -->
+        <div class="controls-info">
+            <div style="color: #38bdf8;">P1: Teclas W, A, S, D</div>
+            <div>Presiona el <strong>Punto (.)</strong> para la Consola</div>
+            <div style="color: #f43f5e;">P2: Flechas Dirección</div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('arenaCanvas');
+        const ctx = canvas.getContext('arenaCanvas' ? '2d' : null);
+        const p1El = document.getElementById('p1-val');
+        const p2El = document.getElementById('p2-val');
+        const coinEl = document.getElementById('coin-val');
+        const adminPanel = document.getElementById('admin-panel');
+        const adminInput = document.getElementById('admin-input');
+
+        let gameActive = true;
+        let adminEvent = false;
+        let msg = "";
+        let msgTimer = 0;
+        let msgColor = "#22c55e";
+
+        // CONFIGURACIÓN DE LOS JUGADORES (INTERACTIVOS)
+        const p1 = { x: 50, y: 180, size: 24, score: 0, speed: 5, color: '#38bdf8', glow: '#0ea5e9' };
+        const p2 = { x: 520, y: 180, size: 24, score: 0, speed: 5, color: '#f43f5e', glow: '#e11d48' };
+        const coin = { x: 300, y: 200, size: 10, totalCaught: 0 };
+
+        // REGISTRO DE TECLAS PRESIONADAS
+        const keys = {};
+        document.addEventListener('keydown', (e) => { keys[e.key] = true; });
+        document.addEventListener('keyup', (e) => { keys[e.key] = false; });
+
+        // ABRIR CONSOLA CON EL PUNTO (.)
+        document.addEventListener('keydown', (e) => {
+            if (e.key === '.') {
+                e.preventDefault();
+                if (adminPanel.style.display === 'block') {
+                    adminPanel.style.display = 'none';
+                    gameActive = true;
+                } else {
+                    adminPanel.style.display = 'block';
+                    adminInput.focus();
+                    gameActive = false;
+                }
+            }
+        });
+
+        // PROCESADOR DE COMANDOS DEL JUEGO DE ROLES
+        adminInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                const args = adminInput.value.trim().split(" ");
+                const cmd = args[0].toLowerCase();
+
+                // Comando: admin event (Activa interacciones del servidor contigo)
+                if (cmd === "admin") {
+                    adminEvent = !adminEvent;
+                    msgColor = "#22c55e";
+                    msg = adminEvent ? "[SYS]: Admin Supremo tomó el control." : "[SYS]: Modo Admin Desactivado.";
+                    msgTimer = 120;
+                }
+                // Comando: dev help (Me llamas a mí, el Developer, para alterar la física)
+                if (cmd === "dev") {
+                    msgColor = "#38bdf8";
+                    msg = "[DEV]: ¡Gravedad alterada! Velocidad aumentada x2.";
+                    msgTimer = 150;
+                    p1.speed = 10;
+                    p2.speed = 10;
+                }
+                // Comando: freeze (Congela a un jugador para que el otro gane)
+                if (cmd === "freeze" && args[1]) {
+                    if (args[1] === "1") p1.speed = 0;
+                    if (args[1] === "2") p2.speed = 0;
+                    msg = `[SYS]: Jugador ${args[1]} congelado por el Admin.`;
+                    msgTimer = 100;
+                }
+
+                adminInput.value = "";
+                adminPanel.style.display = 'none';
+                gameActive = true;
+            }
+        });
+
+        function movePlayers() {
+            // Movimiento Jugador 1 (W, A, S, D)
+            if (keys['w'] || keys['W']) p1.y -= p1.speed;
+            if (keys['s'] || keys['S']) p1.y += p1.speed;
+            if (keys['a'] || keys['A']) p1.x -= p1.speed;
+            if (keys['d'] || keys['D']) p1.x += p1.speed;
+
+            // Movimiento Jugador 2 (Flechas de dirección)
+            if (keys['ArrowUp']) p2.y -= p2.speed;
+            if (keys['ArrowDown']) p2.y += p2.speed;
+            if (keys['ArrowLeft']) p2.x -= p2.speed;
+            if (keys['ArrowRight']) p2.x += p2.speed;
+
+            // Límites de la arena para P1
+            if (p1.x < 0) p1.x = 0;
+            if (p1.x > canvas.width - p1.size) p1.x = canvas.width - p1.size;
+            if (p1.y < 0) p1.y = 0;
+            if (p1.y > canvas.height - p1.size) p1.y = canvas.height - p1.size;
+
+            // Límites de la arena para P2
+            if (p2.x < 0) p2.x = 0;
+            if (p2.x > canvas.width - p2.size) p2.x = canvas.width - p2.size;
+            if (p2.y < 0) p2.y = 0;
+            if (p2.y > canvas.height - p2.size) p2.y = canvas.height - p2.size;
+        }
+
+        function checkCollisions() {
+            // Colisión de P1 con la Moneda
+            if (p1.x < coin.x + coin.size && p1.x + p1.size > coin.x && p1.y < coin.y + coin.size && p1.y + p1.size > coin.y) {
+                p1.score++;
+                coin.totalCaught++;
+                p1El.textContent = p1.score;
+                coinEl.textContent = coin.totalCaught;
+                triggerAdminTalk("P1");
+                respawnCoin();
+            }
+
+            // Colisión de P2 con la Moneda
+            if (p2.x < coin.x + coin.size && p2.x + p2.size > coin.x && p2.y < coin.y + coin.size && p2.y + p2.size > coin.y) {
+                p2.score++;
+                coin.totalCaught++;
+                p2El.textContent = p2.score;
+                coinEl.textContent = coin.totalCaught;
+                triggerAdminTalk("P2");
+                respawnCoin();
+            }
+        }
+
+        function triggerAdminTalk(winner) {
+            if (adminEvent && Math.random() < 0.4) {
+                msgColor = "#22c55e";
+                const quotes = [
+                    `[SYS]: El Admin observa el punto de ${winner}.`,
+                    `[SYS]: Datos de combate enviados al terminal Admin.`,
+                    `[SYS]: ${winner} tiene la aprobación del Administrador.`
+                ];
+                msg = quotes[Math.floor(Math.random() * quotes.length)];
+                msgTimer = 120;
+            }
+        }
+
+        function respawnCoin() {
+            coin.x = Math.random() * (canvas.width - 40) + 20;
+            coin.y = Math.random() * (canvas.height - 40) + 20;
+        }
+
+        function drawEntity(obj, isCircle = false) {
+            ctx.save();
+            ctx.shadowColor = obj.glow || '#fbbf24';
+            ctx.shadowBlur = 15;
+            ctx.fillStyle = obj.color || '#eab308';
+            ctx.beginPath();
+            if (isCircle) {
+                ctx.arc(obj.x, obj.y, obj.size, 0, Math.PI * 2);
+                ctx.fill();
+            } else {
+                ctx.roundRect(obj.x, obj.y, obj.size, obj.size, 4);
+                ctx.fill();
+            }
+            ctx.restore();
+        }
+
+        function update() {
+            if (gameActive) {
+                movePlayers();
